@@ -494,6 +494,20 @@ public static partial class HbRuntime
         IPEndPoint ep = SockAddrParam(aAddr, "HB_SOCKETBIND");
         try
         {
+            // Off Windows a TCP port stays taken while a connection of the
+            // listener that had it is still closing: a POS restarted while
+            // EasiSvr held its end of the old connection got "Address in
+            // use" for about half a minute. SO_REUSEADDR lets the new
+            // listener have it, as Windows does unasked. Set raw: .NET's
+            // ReuseAddress sets SO_REUSEPORT as well there, and two running
+            // listeners would share the port; with this a second is refused.
+            if (!OperatingSystem.IsWindows() && sd.SocketType == SocketType.Stream)
+            {
+                if (OperatingSystem.IsLinux())
+                    sd.SetRawSocketOption(1, 2, BitConverter.GetBytes(1));          // SOL_SOCKET, SO_REUSEADDR
+                else
+                    sd.SetRawSocketOption(0xffff, 0x0004, BitConverter.GetBytes(1)); // the same, BSD's and macOS's numbers
+            }
             sd.Bind(ep);
             SetSockOsError(0);
             return true;
