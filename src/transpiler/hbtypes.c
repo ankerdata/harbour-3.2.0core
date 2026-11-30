@@ -17,6 +17,7 @@
 #include "hbreftab.h"
 #include "hbdefinemap.h"
 #include "hbfieldtypes.h"
+#include "hbhbxcanon.h"
 
 /* Active reftab consulted by hb_astInferFromPrefix to resolve
    `o<ClassName>` / `so<ClassName>` variable-name patterns to the
@@ -7616,6 +7617,33 @@ static void hb_astRefineBlock( PHB_AST_NODE pNode, HB_TYPEENV * pEnv )
    }
 }
 
+/* W0051: `@Name()` of a function this build has not. The emitter names
+   a function it knows through nameof(), which the C# compiler checks;
+   one it does not know goes to FuncPtr() as a string, and fails when the
+   line runs (hb_threadStart( @InitHeadlessSystemTray() ), a routine the
+   C# build had guarded out). Known: a function of this file, one the
+   reftab has defined, one of the runtime or a library (the .hbx set).
+   Decided by the scan's last pass, when the reftab holds every function
+   (scan.py's LAST_PASS_CODES); without a reftab nothing is said. */
+static void hb_astFunRefCheck( const char * szName, const char * szFile, int iLine )
+{
+   PHB_AST_NODE pF;
+   char szMsg[ 256 ];
+
+   if( ! szName || ! s_pPropRefTab )
+      return;
+   for( pF = s_pFileFuncs; pF; pF = pF->pNext )
+      if( pF->type == HB_AST_FUNCTION && pF->value.asFunc.szName &&
+          hb_stricmp( pF->value.asFunc.szName, szName ) == 0 )
+         return;
+   if( hb_refTabIsDefinedFunc( s_pPropRefTab, szName ) || hb_hbxCanonLookup( szName ) )
+      return;
+   hb_snprintf( szMsg, sizeof( szMsg ),
+                "'@%s()' names a function this build does not define: "
+                "the reference would fail when the line runs", szName );
+   hb_astDeclWarn( "W0051", szFile, iLine, szName, szMsg );
+}
+
 static void hb_astRefineExpr( PHB_EXPR pExpr, HB_TYPEENV * pEnv, int iLine )
 {
    if( ! pExpr )
@@ -7926,6 +7954,10 @@ static void hb_astRefineExpr( PHB_EXPR pExpr, HB_TYPEENV * pEnv, int iLine )
       case HB_ET_ARRAYAT:
          hb_astRefineExpr( pExpr->value.asList.pExprList, pEnv, iLine );
          hb_astRefineExpr( pExpr->value.asList.pIndex,    pEnv, iLine );
+         break;
+
+      case HB_ET_FUNREF:
+         hb_astFunRefCheck( pExpr->value.asSymbol.name, pEnv->szFile, iLine );
          break;
 
       case HB_ET_VARREF:   /* @var: the callee may write anything into it */
