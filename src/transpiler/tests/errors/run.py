@@ -238,6 +238,17 @@ def main():
            "character_decl (W0050 on its %d marked lines, no other warning)" % len(want),
            "character_decl (expected W0050 on lines %s, got %s)" % (want, got), out)
 
+    # W0051: @Name() of a function the build has not, once on each line marked
+    # "fires": the scan's, with a reftab, as its last pass decides
+    out = scan_twice("funref_missing.tab", "funref_missing.prg")
+    want = [i for i, l in enumerate(open(here("funref_missing.prg")), 1)
+            if l.rstrip().endswith("// fires")]
+    got = [int(m.group(1)) for m in
+           (re.search(r"\((\d+)\): warning W0051", l) for l in out.splitlines()) if m]
+    result(got == want and not lines_matching(out, "warning W00(?!51)|Error"),
+           "funref_missing (W0051 on its %d marked lines, no other warning)" % len(want),
+           "funref_missing (expected W0051 on lines %s, got %s)" % (want, got), out)
+
     # typed hashes: values by type, keys by kind
     count_of("typed_hash.prg", "warning W00[34][15]", 7)
     # shapes: a literal's keys and values, what goes under a key, a key the
