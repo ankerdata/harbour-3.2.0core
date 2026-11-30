@@ -280,7 +280,10 @@ public static partial class HbRuntime
     }
 
     // hbsocket.c hb_socketSelectWRE on Windows: wait for a connect under way
-    // to finish; when it failed, the error is the socket's own (SO_ERROR)
+    // to finish; when it failed, the error is the socket's own (SO_ERROR).
+    // Windows reports a failed connect in the error set; macOS and Linux
+    // report the socket writable and leave the error in SO_ERROR, which is
+    // 0 on Windows by then, so a writable socket is asked on every system.
     static SockWait SockSelectConnect(Socket sd, long nTimeout)
     {
         long nEnd = Environment.TickCount64 + nTimeout;
@@ -297,7 +300,13 @@ public static partial class HbRuntime
                 return SockWait.Failed;
             }
             if (aWrite.Count > 0)
-                return SockWait.Ready;
+            {
+                int nError = (int) sd.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.Error)!;
+                if (nError == 0)
+                    return SockWait.Ready;
+                SetSockOsError(nError);
+                return SockWait.Failed;
+            }
             if (nLeft <= 0)
                 return SockWait.TimedOut;
             QuitCheck();
