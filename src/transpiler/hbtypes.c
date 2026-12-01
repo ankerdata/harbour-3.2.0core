@@ -2373,9 +2373,12 @@ static const char * hb_astInferExprType( PHB_EXPR pExpr, HB_TYPEENV * pEnv )
          if( szLeft && szRight &&
              strcmp( szLeft, "INTEGER" ) == 0 && strcmp( szRight, "INTEGER" ) == 0 )
             return "INTEGER";  /* as the sum is */
+         if( szLeft && szRight &&
+             strcmp( szLeft, "DATE" ) == 0 && hb_astIsNumberType( szRight ) )
+            return "DATE";     /* DATE - days = a date, as DATE + days is */
 
-         /* All other minus uses (DATE - NUMERIC, NUMERIC - NUMERIC,
-            NUMERIC - unknown, unknown - unknown) → NUMERIC. */
+         /* All other minus uses (NUMERIC - NUMERIC, NUMERIC - unknown,
+            unknown - unknown) → NUMERIC. */
          return "NUMERIC";
       }
 
@@ -8102,6 +8105,38 @@ static void hb_astRefineExpr( PHB_EXPR pExpr, HB_TYPEENV * pEnv, int iLine )
          emitter forces decimal division when both operands are C#-
          integral. Only the fractional compound WRITES (the /= %= ^=
          case in the assignment handling above) still emit MEMBER-DIV. */
+
+      case HB_EO_MINUS:
+      {
+         /* W0052: a date less a value of no known type, or such a value
+            less a date. Harbour decides when the line runs: a date less
+            a date is a number of days, a date less a number a date. C#
+            must be told: the emitter writes `d.AddDays( -(int) x )` for
+            the first and a plain `-` for the second, and when the value
+            is a date after all either fails as the line runs
+            (PopulateLicense(): date() less an element of an untyped
+            array). The scan's last pass decides, with a reftab, when
+            every function's return is known. */
+         const char * szLeft  = hb_astInferExprType( pExpr->value.asOperator.pLeft, pEnv );
+         const char * szRight = hb_astInferExprType( pExpr->value.asOperator.pRight, pEnv );
+         HB_BOOL fLDate = szLeft  && hb_stricmp( szLeft,  "DATE" ) == 0;
+         HB_BOOL fRDate = szRight && hb_stricmp( szRight, "DATE" ) == 0;
+
+         if( pEnv->pRefTab &&
+             ( ( fLDate && hb_astListDynamic( szRight ) ) ||
+               ( fRDate && hb_astListDynamic( szLeft ) ) ) )
+            hb_astDeclWarn( "W0052", pEnv->szFile, iLine, fLDate ? "date-" : "-date",
+                            fLDate
+                            ? "a date less a value of no known type: C# takes it for "
+                              "a number of days and fails when it is a date - hold "
+                              "the value in a typed local (dX, iX) first"
+                            : "a value of no known type less a date: C# has no '-' "
+                              "for it unless it is a date - hold the value in a "
+                              "typed local (dX) first" );
+         hb_astRefineExpr( pExpr->value.asOperator.pLeft,  pEnv, iLine );
+         hb_astRefineExpr( pExpr->value.asOperator.pRight, pEnv, iLine );
+         break;
+      }
 
       default:
          if( pExpr->ExprType >= HB_EO_POSTINC )
