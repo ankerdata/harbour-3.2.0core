@@ -1099,6 +1099,86 @@ static void hb_csAddFileMemvar( const char * szName )
    s_pFileMemvars[ s_iFileMemvarCount++ ] = szName;
 }
 
+/* The Program-partial field of each PUBLIC a statement declares, the
+   statement itself or one nested in it (`IF Type( "oX" ) != "O"` /
+   `PUBLIC oX := X():New()`): a PUBLIC is a field wherever in its routine
+   it stands, as the reftab registers it wherever it stands. Emitted only
+   by the registered owner (first file to declare wins), in the source's
+   case so references in this file and across files resolve; deduped per
+   file via hb_csIsFileMemvar (PUBLIC and MEMVAR never want two fields
+   for the same name). The field's type: the class the name names,
+   `List<dynamic>` for the sized form, else `dynamic`
+   (hb_csPublicFieldType). The runtime allocation is still emitted at the
+   PUBLIC statement site. */
+static void hb_csEmitPublicFields( PHB_AST_NODE pNode, FILE * yyc )
+{
+   PHB_AST_NODE p;
+
+   if( ! pNode )
+      return;
+
+   switch( pNode->type )
+   {
+      case HB_AST_PUBLIC:
+      {
+         const char * szPName = pNode->value.asVar.szName;
+         if( s_pRefTab && szPName && ! hb_csIsFileMemvar( szPName ) )
+         {
+            const char * szPublicOwner = hb_refTabPublicOwner( s_pRefTab, szPName );
+            if( szPublicOwner && s_szFileBase &&
+                hb_stricmp( szPublicOwner, s_szFileBase ) == 0 )
+            {
+               HB_BOOL fArr = pNode->value.asVar.fArrayDim;
+               hb_csAddFileMemvar( szPName );
+               hb_csEmitIndent( yyc, 1 );
+               fprintf( yyc, "public static %s %s;\n",
+                        hb_csPublicFieldType( szPName, fArr ), szPName );
+            }
+         }
+         break;
+      }
+      case HB_AST_BLOCK:
+         for( p = pNode->value.asBlock.pFirst; p; p = p->pNext )
+            hb_csEmitPublicFields( p, yyc );
+         break;
+      case HB_AST_IF:
+         hb_csEmitPublicFields( pNode->value.asIf.pThen, yyc );
+         for( p = pNode->value.asIf.pElseIfs; p; p = p->pNext )
+            hb_csEmitPublicFields( p->value.asElseIf.pBody, yyc );
+         hb_csEmitPublicFields( pNode->value.asIf.pElse, yyc );
+         break;
+      case HB_AST_DOWHILE:
+         hb_csEmitPublicFields( pNode->value.asWhile.pBody, yyc );
+         break;
+      case HB_AST_FOR:
+         hb_csEmitPublicFields( pNode->value.asFor.pBody, yyc );
+         break;
+      case HB_AST_FOREACH:
+         hb_csEmitPublicFields( pNode->value.asForEach.pBody, yyc );
+         break;
+      case HB_AST_DOCASE:
+         for( p = pNode->value.asDoCase.pCases; p; p = p->pNext )
+            hb_csEmitPublicFields( p->value.asCase.pBody, yyc );
+         hb_csEmitPublicFields( pNode->value.asDoCase.pOtherwise, yyc );
+         break;
+      case HB_AST_SWITCH:
+         for( p = pNode->value.asSwitch.pCases; p; p = p->pNext )
+            hb_csEmitPublicFields( p->value.asCase.pBody, yyc );
+         hb_csEmitPublicFields( pNode->value.asSwitch.pDefault, yyc );
+         break;
+      case HB_AST_BEGINSEQ:
+         hb_csEmitPublicFields( pNode->value.asSeq.pBody, yyc );
+         hb_csEmitPublicFields( pNode->value.asSeq.pRecover, yyc );
+         hb_csEmitPublicFields( pNode->value.asSeq.pAlways, yyc );
+         break;
+      case HB_AST_WITHOBJECT:
+         hb_csEmitPublicFields( pNode->value.asWithObj.pBody, yyc );
+         break;
+      default:
+         break;
+   }
+}
+
 static void hb_csResetFileStatics( void )
 {
    s_iFileStaticCount = 0;
@@ -13574,39 +13654,11 @@ void hb_compGenCSharp( HB_COMP_DECL, PHB_FNAME pFileName )
                                  s_szFileBase, szMName );
                      }
                   }
-                  else if( pStmt->type == HB_AST_PUBLIC )
-                  {
-                     /* PUBLIC variable declaration. If this file is the
-                        registered owner in the reftab (first file to
-                        declare wins), emit a Program-partial static
-                        field using the source's original-case name so
-                        references in THIS file and across files all
-                        resolve. We dedupe per-file via
-                        hb_csIsFileMemvar (reusing the file-memvar set —
-                        PUBLIC and MEMVAR never want two fields for the
-                        same name). */
-                     const char * szPName = pStmt->value.asVar.szName;
-                     if( s_pRefTab && szPName &&
-                         ! hb_csIsFileMemvar( szPName ) )
-                     {
-                        const char * szPublicOwner = hb_refTabPublicOwner(
-                           s_pRefTab, szPName );
-                        if( szPublicOwner && s_szFileBase &&
-                            hb_stricmp( szPublicOwner, s_szFileBase ) == 0 )
-                        {
-                           /* The field's type: the class the name names,
-                              `List<dynamic>` for the sized form, else
-                              `dynamic` (hb_csPublicFieldType). The runtime
-                              allocation is still emitted at the PUBLIC
-                              statement site. */
-                           HB_BOOL fArr = pStmt->value.asVar.fArrayDim;
-                           hb_csAddFileMemvar( szPName );
-                           hb_csEmitIndent( yyc, 1 );
-                           fprintf( yyc, "public static %s %s;\n",
-                                    hb_csPublicFieldType( szPName, fArr ), szPName );
-                        }
-                     }
-                  }
+                  else
+                     /* A PUBLIC, here or inside an IF, a loop, a CASE or a
+                        SEQUENCE of the routine: the owning file declares
+                        its field (hb_csEmitPublicFields). */
+                     hb_csEmitPublicFields( pStmt, yyc );
                   pStmt = pStmt->pNext;
                }
             }
