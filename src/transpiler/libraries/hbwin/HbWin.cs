@@ -215,7 +215,9 @@ public static partial class HbWin
         const uint NeutralDefaultLang = 0x0400;     // MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT)
 
         uint nFlagsIn = nFlags is null ? FromSystem : System.Convert.ToUInt32(nFlags);
-        uint nId = nMessageId is null ? (uint) t_lastError : System.Convert.ToUInt32(nMessageId);
+        // A DWORD as hbwin's hb_parnl() gives it: a negative id wraps, it is not an error
+        uint nId = nMessageId is null ? (uint) t_lastError
+                                      : unchecked((uint) System.Convert.ToInt64(nMessageId));
         uint nLang = nLanguageId is null ? NeutralDefaultLang : System.Convert.ToUInt32(nLanguageId);
         // hbwin asks Windows to allocate only when the buffer given is empty;
         // here there is always a buffer of our own, so that flag does nothing.
