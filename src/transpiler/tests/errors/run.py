@@ -249,6 +249,17 @@ def main():
            "funref_missing (W0051 on its %d marked lines, no other warning)" % len(want),
            "funref_missing (expected W0051 on lines %s, got %s)" % (want, got), out)
 
+    # W0052: a date less an untyped value, or that less a date, once on each
+    # line marked "fires": the scan's, with a reftab, as its last pass decides
+    out = scan_twice("date_minus_untyped.tab", "date_minus_untyped.prg")
+    want = [i for i, l in enumerate(open(here("date_minus_untyped.prg")), 1)
+            if l.rstrip().endswith("// fires")]
+    got = [int(m.group(1)) for m in
+           (re.search(r"\((\d+)\): warning W0052", l) for l in out.splitlines()) if m]
+    result(got == want and not lines_matching(out, "warning W00(?!52)|Error"),
+           "date_minus_untyped (W0052 on its %d marked lines, no other warning)" % len(want),
+           "date_minus_untyped (expected W0052 on lines %s, got %s)" % (want, got), out)
+
     # typed hashes: values by type, keys by kind
     count_of("typed_hash.prg", "warning W00[34][15]", 7)
     # shapes: a literal's keys and values, what goes under a key, a key the
