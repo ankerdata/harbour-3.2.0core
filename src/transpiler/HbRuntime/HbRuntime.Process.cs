@@ -18,7 +18,28 @@ public static partial class HbRuntime
 
     // hb_argc(): how many arguments follow the program's name. Harbour
     // counts its own //switches among them, and so does this.
-    public static long hb_argc() => Environment.GetCommandLineArgs().Length - 1;
+    public static long hb_argc() => CommandLineArgs().Length - 1;
+
+    // A host that is not a command-line program (an Android service) has
+    // no command line and no program file of its own: it says here, before
+    // the entry routine runs, what the program is to take as its path
+    // (hb_argv( 0 ), hb_DirBase()) and its arguments.
+    static string s_cHostProgram;
+    static string[] s_aHostArgs;
+
+    public static void SetHostCommandLine(string cProgram, params string[] aArgs)
+    {
+        s_cHostProgram = cProgram;
+        s_aHostArgs = new string[aArgs.Length + 1];
+        s_aHostArgs[0] = cProgram;
+        aArgs.CopyTo(s_aHostArgs, 1);
+    }
+
+    // The program's full path, null when the system gives none
+    public static string ProgramPath() => s_cHostProgram ?? Environment.ProcessPath;
+
+    // The program and its arguments, as Environment.GetCommandLineArgs()
+    public static string[] CommandLineArgs() => s_aHostArgs ?? Environment.GetCommandLineArgs();
 
     // hb_argv( [<n>] ): argument n, "" past the last. Argument 0 is the
     // program, as the full path GetModuleFileName() gives — where .NET's
@@ -27,8 +48,8 @@ public static partial class HbRuntime
     {
         int i = (int) n;
         if (i == 0)
-            return Environment.ProcessPath ?? "";
-        string[] aArgs = Environment.GetCommandLineArgs();
+            return ProgramPath() ?? "";
+        string[] aArgs = CommandLineArgs();
         return i > 0 && i < aArgs.Length ? aArgs[i] : "";
     }
 
