@@ -263,10 +263,68 @@ def walk_files(roots: Iterable[str], exts: Tuple[str, ...]) -> Iterable[str]:
                     yield os.path.join(dirpath, f)
 
 
+# Conditional compilation. A #define in a block the build leaves out is not
+# the build's: `#ifdef ZDEBUG` ... `#define MATRIXTIMEOUT 0.1` must not give
+# the constant its value when nothing defines ZDEBUG. Only what is certain is
+# decided: a name the build defines (--define) is defined; a name no scanned
+# file defines anywhere, and that is not the compiler's own (`__...`), is
+# not. Any other name, and every `#if` expression, is left undecided, and an
+# undecided block is read as before: both branches, the first define wins.
+COND_RE = re.compile(r'^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b\s*([A-Za-z_][A-Za-z0-9_]*)?',
+                     re.IGNORECASE)
+ANY_DEF_RE = re.compile(r'^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)', re.MULTILINE)
+
+BUILD_DEFINES: Set[str] = set()     # --define
+KNOWN_NAMES: Set[str] = set()       # every name some scanned file defines
+
+
+def name_state(name: Optional[str]) -> Optional[bool]:
+    """True: defined; False: not defined; None: not known here."""
+    if not name:
+        return None
+    if name in BUILD_DEFINES:
+        return True
+    if name.startswith('__') or name in KNOWN_NAMES:
+        return None
+    return False
+
+
+def active_lines(content: str) -> Iterable[str]:
+    """The lines of `content` outside the conditional blocks the build is
+    known to leave out."""
+    # One entry per open block: is the branch being read left out for certain?
+    # With it, what #else makes of the block: the opposite when the test was
+    # decided, nothing left out when it was not.
+    stack: List[List[Optional[bool]]] = []
+    for line in content.splitlines():
+        m = COND_RE.match(line)
+        if m:
+            word = m.group(1).lower()
+            if word in ('ifdef', 'ifndef'):
+                state = name_state(m.group(2))
+                if state is not None and word == 'ifndef':
+                    state = not state
+                stack.append([state])
+            elif word == 'if':
+                stack.append([None])
+            elif word == 'elif':
+                if stack:
+                    stack[-1][0] = None
+            elif word == 'else':
+                if stack and stack[-1][0] is not None:
+                    stack[-1][0] = not stack[-1][0]
+            elif stack:
+                stack.pop()
+            continue
+        if any(entry[0] is False for entry in stack):
+            continue
+        yield line
+
+
 def extract_defines(content: str) -> Dict[str, Tuple[str, object]]:
     """Parse literal #defines from a single file's text. First-wins on collisions."""
     out: Dict[str, Tuple[str, object]] = {}
-    for line in content.splitlines():
+    for line in active_lines(content):
         if MACRO_RE.match(line):
             continue
         m = DEF_RE.match(line)
@@ -287,7 +345,7 @@ def extract_raw_defines(content: str) -> Dict[str, str]:
     Used by the cross-reference resolver — we keep unparseable values
     so a second pass can substitute identifiers and retry."""
     out: Dict[str, str] = {}
-    for line in content.splitlines():
+    for line in active_lines(content):
         if MACRO_RE.match(line):
             continue
         m = DEF_RE.match(line)
@@ -428,6 +486,17 @@ def scan_all(include_dirs: Iterable[str], src_dirs: Iterable[str],
         for n, v in defs.items():
             if n not in bucket:
                 bucket[n] = v
+
+    # Before any file is read for its defines: every name some file defines,
+    # which tells a name nothing defines from one this scan cannot place
+    header_files = list(header_files)
+    for path in (list(walk_files(include_dirs, ('.ch',))) + header_files
+                 + list(walk_files(src_dirs, ('.ch', '.prg')))):
+        try:
+            with open(path, encoding='latin-1') as fh:
+                KNOWN_NAMES.update(ANY_DEF_RE.findall(fh.read()))
+        except OSError:
+            pass
 
     for path in walk_files(include_dirs, ('.ch',)):
         scan(path)
@@ -690,6 +759,10 @@ def main() -> int:
                     help='Directory tree to walk for .prg and .ch files — '
                          'used for token-usage filtering and to harvest '
                          'defines found alongside sources (repeatable)')
+    ap.add_argument('--define', action='append', default=[],
+                    help='A name the build defines (its -D), repeatable: '
+                         'an #ifdef of it is taken, an #ifndef left out. '
+                         'A name nothing defines is the other way round')
     ap.add_argument('--output-dir', required=True,
                     help='Directory to write per-source .cs files and '
                          'defines_map.txt')
@@ -706,6 +779,8 @@ def main() -> int:
 
     if args.filename_casing:
         load_filename_casing(args.filename_casing)
+    BUILD_DEFINES.update(d.split('=', 1)[0] for d in args.define)
+    BUILD_DEFINES.add('__HB_TRANSPILER__')      # ppcomp.c defines it
 
     header_defines, prg_defines, tokens, hidden = scan_all(
         args.include_dir, args.src_dir, args.header)
