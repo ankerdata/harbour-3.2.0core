@@ -503,7 +503,8 @@ public static partial class HbRuntime
             // listeners would share the port; with this a second is refused.
             if (!OperatingSystem.IsWindows() && sd.SocketType == SocketType.Stream)
             {
-                if (OperatingSystem.IsLinux())
+                // Android's kernel is Linux's, and IsLinux() is false there
+                if (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid())
                     sd.SetRawSocketOption(1, 2, BitConverter.GetBytes(1));          // SOL_SOCKET, SO_REUSEADDR
                 else
                     sd.SetRawSocketOption(0xffff, 0x0004, BitConverter.GetBytes(1)); // the same, BSD's and macOS's numbers
