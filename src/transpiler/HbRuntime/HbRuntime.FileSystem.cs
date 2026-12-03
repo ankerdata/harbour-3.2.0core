@@ -714,9 +714,13 @@ public static partial class HbRuntime
             return 0;
         try
         {
-            string cRoot = nDrive == 0
-                ? Path.GetPathRoot(System.IO.Directory.GetCurrentDirectory())
-                : (char) ('A' + (int) nDrive - 1) + ":\\";
+            // The current drive, on Windows. Elsewhere there are no drives
+            // and the root is one volume among several: the volume the
+            // current directory is on is asked by the directory itself
+            // (Android's root is the system's, read-only and full).
+            string cRoot = nDrive != 0 ? (char) ('A' + (int) nDrive - 1) + ":\\"
+                : OperatingSystem.IsWindows() ? Path.GetPathRoot(System.IO.Directory.GetCurrentDirectory())
+                : System.IO.Directory.GetCurrentDirectory();
             return new DriveInfo(cRoot).AvailableFreeSpace;
         }
         catch (Exception e) when (IsFsFailure(e) || e is System.Runtime.InteropServices.COMException) { return 0; }
