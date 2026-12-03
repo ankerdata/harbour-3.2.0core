@@ -8,7 +8,10 @@
 #   <arch>/libsqlite3mc.dylib   macOS (arm64, x64)
 #   <arch>/libsqlite3mc.so      Linux (the machine's own architecture)
 #
-#   build.sh [arm64] [x64]      (default: the machine's architecture)
+#   android-arm64/libsqlite3mc.so   Android, cross-built with the NDK
+#                                   (ANDROID_NDK_ROOT; API ANDROID_API, 28)
+#
+#   build.sh [arm64] [x64] [android-arm64]   (default: the machine's architecture)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -34,7 +37,20 @@ FLAGS="-O2 -w -fPIC
 
 for ARCH in $ARCHS; do
     mkdir -p "$HERE/$ARCH"
-    if [ "$(uname -s)" = "Darwin" ]; then
+    if [ "$ARCH" = "android-arm64" ]; then
+        if [ -z "${ANDROID_NDK_ROOT:-}" ]; then
+            echo "ERROR: ANDROID_NDK_ROOT is not set" >&2
+            exit 1
+        fi
+        NDK_CC="$(ls "$ANDROID_NDK_ROOT"/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android"${ANDROID_API:-28}"-clang | head -1)"
+        OUT="$HERE/$ARCH/libsqlite3mc.so"
+        echo "Building $ARCH/libsqlite3mc.so ..."
+        # 16 KB pages, which Android 15 and later may run with; bionic has
+        # pthread and dl in its libc
+        # shellcheck disable=SC2086
+        "$NDK_CC" $FLAGS -shared -Wl,-z,max-page-size=16384 \
+            -o "$OUT" "$SRC" -lm
+    elif [ "$(uname -s)" = "Darwin" ]; then
         case "$ARCH" in
             arm64) CLANG_ARCH=arm64 ;;
             x64)   CLANG_ARCH=x86_64 ;;
