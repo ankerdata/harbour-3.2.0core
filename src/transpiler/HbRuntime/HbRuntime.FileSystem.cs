@@ -699,7 +699,7 @@ public static partial class HbRuntime
     // trailing separator (hb_fsBaseDirBuff(), the path of argv[ 0 ]).
     public static string hb_DirBase()
     {
-        string cExe = Environment.ProcessPath;
+        string cExe = ProgramPath();
         if (cExe == null)
             return AppContext.BaseDirectory;
         var fn = FNameSplit(cExe);
