@@ -311,6 +311,10 @@ public static partial class HbSqlit3
                              : OperatingSystem.IsMacOS() ? "lib" + Lib + ".dylib"
                              : "lib" + Lib + ".so";
                 string cPath = Path.Combine(AppContext.BaseDirectory, "native", cArch, cFile);
+                // An Android package keeps its libraries in a folder of its
+                // own, which the system's loader finds by the bare name
+                if (!File.Exists(cPath) && NativeLibrary.TryLoad(cFile, oAssembly, null, out IntPtr pLib))
+                    return pLib;
                 return NativeLibrary.Load(cPath);
             });
         }
