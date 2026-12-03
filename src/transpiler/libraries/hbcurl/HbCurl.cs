@@ -152,12 +152,15 @@ public static partial class HbCurl
 
         try
         {
-            using HttpResponseMessage oResponse = oClient.Send(oRequest, HttpCompletionOption.ResponseContentRead);
+            // Waited for here, not sent with the synchronous Send(): Android's
+            // HTTP stack has no synchronous form (PlatformNotSupportedException)
+            using HttpResponseMessage oResponse = oClient.SendAsync(oRequest, HttpCompletionOption.ResponseContentRead)
+                                                         .GetAwaiter().GetResult();
             oEasy.ResponseCode = (long)oResponse.StatusCode;
             oEasy.EffectiveUrl = oResponse.RequestMessage?.RequestUri?.ToString() ?? cUrl;
             using (var oStream = new MemoryStream())
             {
-                oResponse.Content.ReadAsStream().CopyTo(oStream);
+                oResponse.Content.CopyToAsync(oStream).GetAwaiter().GetResult();
                 oEasy.Body = oStream.ToArray();
             }
             if (hOpt.TryGetValue(HB_CURLOPT_FAILONERROR, out object? xFail) && Truth(xFail) && oEasy.ResponseCode >= 400)
