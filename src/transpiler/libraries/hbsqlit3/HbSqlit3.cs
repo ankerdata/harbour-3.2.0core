@@ -308,11 +308,13 @@ public static partial class HbSqlit3
                     var a => throw new PlatformNotSupportedException("sqlite3mc: no build for " + a),
                 };
                 string cFile = OperatingSystem.IsWindows() ? Lib + ".dll"
-                             : OperatingSystem.IsMacOS() ? "lib" + Lib + ".dylib"
+                             : OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() ? "lib" + Lib + ".dylib"
                              : "lib" + Lib + ".so";
                 string cPath = Path.Combine(AppContext.BaseDirectory, "native", cArch, cFile);
                 // An Android package keeps its libraries in a folder of its
-                // own, which the system's loader finds by the bare name
+                // own, which the system's loader finds by the bare name; an
+                // iOS app carries its own likewise (never the name sqlite3,
+                // which is the system's own SQLite, without encryption)
                 if (!File.Exists(cPath) && NativeLibrary.TryLoad(cFile, oAssembly, null, out IntPtr pLib))
                     return pLib;
                 return NativeLibrary.Load(cPath);
