@@ -58,7 +58,7 @@ public static partial class HbRuntime
         (e.HResult & unchecked((int) 0xFFFF0000)) == unchecked((int) 0x80070000) ? e.HResult & 0xFFFF
         // off Windows a file another FileStream holds is EWOULDBLOCK from
         // .NET's flock(), carried bare: Windows's ERROR_SHARING_VIOLATION
-        : e is IOException && !OperatingSystem.IsWindows() && e.HResult == (OperatingSystem.IsMacOS() ? 35 : 11) ? 32
+        : e is IOException && !OperatingSystem.IsWindows() && e.HResult == (IsDarwin() ? 35 : 11) ? 32
         : e is FileNotFoundException ? 2
         : e is DirectoryNotFoundException ? 3
         : e is UnauthorizedAccessException or NotSupportedException ? 5
@@ -186,8 +186,8 @@ public static partial class HbRuntime
     //
     // Windows and Linux lock through FileStream; on Linux the lock is the
     // process's, not the handle's (a second handle of the same process is
-    // not refused). macOS, where .NET has no FileStream.Lock(), locks the
-    // whole file (MacLockFile()).
+    // not refused). macOS and iOS, where .NET has no FileStream.Lock(),
+    // lock the whole file (MacLockFile()).
     public static bool hb_FLock(decimal nHandle, decimal nStart, decimal nLength)
     {
         if (!TryGetFile(nHandle, out FileStream fs))
@@ -197,7 +197,7 @@ public static partial class HbRuntime
         }
         try
         {
-            if (OperatingSystem.IsMacOS())
+            if (IsDarwin())
             {
                 int nError = MacLockFile(fs);
                 FsError(nError);
@@ -219,7 +219,11 @@ public static partial class HbRuntime
         }
     }
 
-    // macOS has no byte-range lock a .NET program can use on a file it
+    // Apple's systems: macOS and iOS share a kernel, and with it the error
+    // numbers and the locks .NET leaves a program.
+    static bool IsDarwin() => OperatingSystem.IsMacOS() || OperatingSystem.IsIOS();
+
+    // macOS (and iOS) has no byte-range lock a .NET program can use on a file it
     // has open: FileStream holds a shared flock() on every file it opens
     // (how .NET gives FileShare a meaning between processes, which
     // FO_EXCLUSIVE relies on), and there a range lock (fcntl(), lockf())
